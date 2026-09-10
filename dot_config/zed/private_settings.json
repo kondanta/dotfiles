@@ -7,15 +7,19 @@
 // custom settings, run `zed: open default settings` from the
 // command palette (cmd-shift-p / ctrl-shift-p)
 {
+  "proxy": "",
+  "disable_ai": false,
+  "agent_servers": {},
+  "cli_default_open_behavior": "existing_window",
   "icon_theme": "Colored Zed Icons Theme Dark",
   "telemetry": {
     "diagnostics": false,
     "metrics": false,
-    "anthropic_retention": false
+    "anthropic_retention": false,
   },
   "base_keymap": "Emacs",
   "minimap": {
-    "show": "always"
+    "show": "always",
   },
   "show_whitespaces": "trailing",
   "format_on_save": "on",
@@ -24,7 +28,7 @@
   "theme": {
     "mode": "dark",
     "light": "Srcery",
-    "dark": "Srcery"
+    "dark": "Srcery",
   },
   "buffer_font_family": "IosevkaTermSlab Nerd Font",
   "ui_font_family": "IosevkaTermSlab Nerd Font",
@@ -33,7 +37,7 @@
     "Nix": {
       "show_whitespaces": "trailing",
       "format_on_save": "on",
-      "language_servers": ["nixd", "!nil"]
+      "language_servers": ["nixd", "!nil"],
     },
     "QML": {
       "show_whitespaces": "trailing",
@@ -43,27 +47,27 @@
           "command": "sh",
           "arguments": [
             "-c",
-            "tmp=$(mktemp --suffix .qml); cat > $tmp; qmlformat $tmp"
-          ]
-        }
-      }
-    }
+            "tmp=$(mktemp --suffix .qml); cat > $tmp; qmlformat $tmp",
+          ],
+        },
+      },
+    },
   },
   "lsp": {
     "nixd": {
       "settings": {
         "nixpkgs": {
-          "expr": "import (builtins.getFlake (builtins.toString ./.)).inputs.nixpkgs {}"
+          "expr": "import (builtins.getFlake (builtins.toString ./.)).inputs.nixpkgs {}",
         },
         "formatting": {
-          "command": ["alejandra"]
-        }
-      }
+          "command": ["alejandra"],
+        },
+      },
     },
     "qml": {
       "binary": {
-        "arguments": ["-E"]
-      }
-    }
-  }
+        "arguments": ["-E"],
+      },
+    },
+  },
 }

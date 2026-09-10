@@ -54,16 +54,16 @@ body {
   --background-image-url: url(""); /* url of the background image */
   /* transparency/blur options */
   /* NOTE: TO USE TRANSPARENCY/BLUR, YOU MUST HAVE TRANSPARENT BG COLORS. FOR EXAMPLE: --bg-4: hsla(220, 15%, 10%, 0.7); */
-  --transparency-tweaks: on; /* turn on to remove some elements for better transparency */
-  --remove-bg-layer: on; /* turn on to remove the base --bg-3 layer for use with window transparency (WILL OVERRIDE BACKGROUND IMAGE) */
-  --panel-blur: off; /* off: backdrop-filter on panels renders opaque on transparent Wayland windows (Chromium blurs nothing behind them). Floating elements get blur back separately below. */
+  --transparency-tweaks: off; /* turn on to remove some elements for better transparency */
+  --remove-bg-layer: off; /* turn on to remove the base --bg-3 layer for use with window transparency (WILL OVERRIDE BACKGROUND IMAGE) */
+  --panel-blur: off; /* turn on to blur the background of panels */
   --blur-amount: 12px; /* amount of blur */
   --bg-floating: #18120e; /* you can set this to a more opaque color if floating panels look too transparent */
   /* chatbar options */
-  --custom-chatbar: separated; /* off: default chatbar, separated: chatbar separated from chat */
-  --chatbar-height: 56px; /* height of the chatbar (56px by default, 47px to align with user panel, 56px recommended for separated) */
+  --custom-chatbar: off; /* off: default chatbar, separated: chatbar separated from chat */
+  --chatbar-height: 47px; /* height of the chatbar (56px by default, 47px to align with user panel, 56px recommended for separated) */
   /* other options */
-  --small-user-panel: on; /* off: default user panel, on: smaller user panel like in old discord */
+  --small-user-panel: off; /* off: default user panel, on: smaller user panel like in old discord */
 }
 
 /* color options */
@@ -77,10 +77,10 @@ body {
   --text-4: #9f8e81; /* icon buttons and channels */
   --text-5: #9f8e81; /* muted channels/chats and timestamps */
   /* background and dark colors */
-  --bg-1: rgba(58, 51, 46, 0.85); /* dark buttons when clicked */
-  --bg-2: rgba(47, 41, 36, 0.85); /* dark buttons */
-  --bg-3: rgba(24, 18, 14, 0.85); /* spacing, secondary elements */
-  --bg-4: rgba(36, 30, 26, 0.85); /* main background color */
+  --bg-1: #3a332e; /* dark buttons when clicked */
+  --bg-2: #2f2924; /* dark buttons */
+  --bg-3: #18120e; /* spacing, secondary elements */
+  --bg-4: #241e1a; /* main background color */
   --hover: rgba(236, 224, 217, 0.08); /* channels and buttons when hovered */
   --active: rgba(236, 224, 217, 0.1); /* channels and buttons when clicked or selected */
   --active-2: rgba(236, 224, 217, 0.2); /* extra state for transparent buttons */

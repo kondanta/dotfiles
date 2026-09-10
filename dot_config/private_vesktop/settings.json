@@ -5,7 +5,7 @@
     "arRPC": true,
     "tray": false,
     "splashColor": "rgb(236, 224, 217)",
-    "splashBackground": "rgba(36, 30, 26, 0.85)",
+    "splashBackground": "rgb(36, 30, 26)",
     "spellCheckLanguages": [
         "en-US",
         "en"
