@@ -33,21 +33,32 @@ identified across reconnects; **player identity** is re-established by the `Join
 message (`player_id` → current `client_id` in `sess.players_by_id`, evicting any
 older socket for that player).
 
-## Auth and authorization — two layers
+## Auth and authorization
+
+All of it lives in `src/network/auth.rs` now (extracted from `ws.rs` — see
+SKILL.md's Map). There is **no `requires_host` allowlist** (removed; don't
+grep for it, you won't find it) — host-only gating is either the `Tier::Admin`
+case below, or an ad-hoc `is_host(client_id, session).await` check inline in
+an individual async handler arm (grep `is_host(client_id` — ~10 call sites,
+each in a specific DB-handler arm that's host-only for reasons narrower than
+"every Admin-tier message," e.g. `AddGearToSurvivor`/`AddGearToSettlement`).
 
 1. **`Auth { token }`** compares `token == sess.host_token`. Match → `role:
    "host"`; any other token (or none) → `role: "player"`. A wrong token is **not
    rejected** — it just yields player rights. Stored in `ClientInfo` in
    `sess.clients`.
-2. **Entry gate to the sync core:** the async `dispatch` checks
-   `is_host(client_id, session).await` against the `requires_host(&msg)`
-   allowlist before delegating to `dispatch_game_action`. A new host-only message
-   must be added to `requires_host`.
-3. **Tier check inside the sync core:** `dispatch_game_action` calls
-   `authorize(&msg, caller, gs)`, which routes through `msg_tier(msg) -> Tier`
-   (`Admin` / `Table` / `Survivor`). Every `ClientMessage` variant has a tier;
-   add yours to `msg_tier`. `Survivor`-tier messages are checked against seat
-   ownership (`gs.seats`).
+2. **Tier check for the sync core:** `dispatch_game_action` (the sole gate for
+   everything it routes to) calls `authorize(&msg, caller, gs)`, which routes
+   through `msg_tier(msg) -> Tier` (`Admin` / `Table` / `Survivor`) — both in
+   `auth.rs`. Every `ClientMessage` variant has a tier; add yours to
+   `msg_tier`. `Survivor`-tier messages are checked against seat ownership
+   (`gs.seats`) via `subject_survivor`.
+3. **Async handlers gate themselves inline**, before touching the DB or the
+   lock: `require_seated_or_admin` / `require_controls_or_admin` (early
+   reject, no lock held) then `check_seated_or_admin` / `check_controls_or_admin`
+   (re-check under the lock, right before mutating — also doubles as the
+   await-gap re-validation) — all four in `auth.rs`. Copy an existing
+   `dispatch_async` arm's gating rather than inventing a new shape.
 
 `host_token` comes from env, else a generated token printed on boot (grep
 `host_token` / `generate_token`).
@@ -79,12 +90,18 @@ is `{"type": "foo_bar", "baz": …}`. Note: `GamePhase` / `ShowdownPhase` /
 internal tag. The client reads e.g. survivor action budget at
 `game_state.phase.Showdown.phase.SurvivorPhase.ActiveTurn.tokens[survivor_id]`.
 
-`dispatch` (async) is one match over `ClientMessage` in three categories:
+`dispatch` (async, in `ws.rs`) is one match over `ClientMessage` in three
+categories:
 
-1. `Auth` / `Join` — mutate `sess.clients` only.
-2. **Async DB handlers** — need a card / monster / innovation definition from
-   SQLite.
-3. **Default arm** → `dispatch_game_action` (the sync core; see SKILL.md).
+1. **Session/connection lifecycle** — `Auth`, `Join`, seat management,
+   campaign CRUD. Handled directly here; nowhere else needs to know about
+   these.
+2. **Gameplay DB handlers** — need a card / monster / innovation definition
+   from SQLite before mutating. Routed to a domain module's `dispatch_async`
+   (`settlement_actions`, `hunt_actions` — see SKILL.md's Map for which
+   modules have one and which arms live where).
+3. **Default arm** → `dispatch_game_action` (the sync core; see SKILL.md) →
+   a domain module's sync `dispatch`.
 
 ## The await-gap
 
@@ -103,9 +120,11 @@ them, don't hand-roll:
   `LoadCampaign` / `SwitchCampaign` / `DeleteCampaign` go through it.
 
 The safest shape for a new DB handler: load **every** DB value first, then take
-the lock **once** for validate + mutate + persist + broadcast (copy `CraftGear`).
-Holding the `tokio::sync::Mutex` across the `.await` is also legal and closes the
-gap, at the cost of serialising the DB call.
+the lock **once** for validate + mutate + persist + broadcast (copy `CraftGear`
+in `settlement_actions::dispatch_async`, or `BeginShowdown` in
+`hunt_actions::dispatch_async` for a bigger example). Holding the
+`tokio::sync::Mutex` across the `.await` is also legal and closes the gap, at
+the cost of serialising the DB call.
 
 ## Persistence
 
@@ -135,7 +154,11 @@ client.
 
 ## Regenerating `docs/PROTOCOL.md`
 
-It is generated from `protocol.rs` + the `ws.rs` handler match arms + `authorize`
-/ `msg_tier` / `requires_host` + `compute_derived`. When you add or change a
-message, regenerate or hand-patch the affected section so the Godot contract
-stays true.
+It is generated from `protocol.rs` + the handler match arms (now spread across
+`ws.rs` and the 5 domain modules — see SKILL.md's Map) + `authorize` /
+`msg_tier` (`auth.rs`) + `compute_derived`. When you add or change a message,
+regenerate or hand-patch the affected section so the Godot contract stays
+true. **As of 2026-09-11 this file is known stale** on the Dodge/OrderHits/
+StandUp changes — see `memory/2026-09-11_remediation-plan.md` and
+`memory/2026-09-11_ws-rs-module-split.md` for what actually shipped; don't
+trust this doc for those messages until it's regenerated.

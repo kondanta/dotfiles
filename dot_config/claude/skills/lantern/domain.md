@@ -8,8 +8,9 @@ map from game terms to code types. The engine targets the **printed core rules**
 ## Phase state machine
 
 `GamePhase` (`src/lobby/phase.rs`) is a flat enum with a struct per phase; each
-struct carries a `sub_phase` enum. Transitions are hand-written in `ws.rs`
-handlers — there is no transition table.
+struct carries a `sub_phase` enum. Transitions are hand-written in domain-module
+handlers (`ws.rs` routes to them; see SKILL.md's Map) — there is no transition
+table.
 
 ```
 Settlement(SettlementState { sub_phase, ... })
@@ -37,7 +38,14 @@ resolved automatically (`showdown::attempt_auto_resolve`) and only parks in
 
 ## Where each phase's rules live
 
-| Phase | Handlers (`ws.rs`) | Rules (`src/engine/systems/*`) |
+Handler location as of the 2026-09-11 `ws.rs` split: most message names below
+now live in a domain module's `dispatch`/`dispatch_async`
+(`settlement_actions.rs`, `hunt_actions.rs`, `combat_actions.rs`,
+`post_showdown_actions.rs`), not in `ws.rs` itself — see SKILL.md's Map for
+which module owns which. `ws.rs` only still handles these directly if they're
+session/connection lifecycle, which none of the ones below are.
+
+| Phase | Handler messages | Rules (`src/engine/systems/*`) |
 |---|---|---|
 | Settlement | sub-phase advance, `SelectInnovation`, `CraftGear`, `SelectQuarry`, principles | `gear`, `milestones`, `resource_deck` |
 | Hunt | `SetupHuntBoard`, `DrawHuntEvent`, `ResolveHuntEvent`, `MoveMonster`, `BeginShowdown` | `hunt` (board build, monster start, advance), `od` (Overwhelming Darkness) |
@@ -87,12 +95,45 @@ are both empty, it enters the monster phase.
 **MonsterPhase** — `showdown::attempt_auto_resolve`: `ai_deck::draw`, then
 mood / trait / attack resolution. An attack card: `select_target`, close the
 distance (`board::step_monster_toward`, applying collisions), then
-`combat::roll_monster_attack` + hit-location d6 + `combat::apply_damage_to_survivor`.
+`combat::roll_monster_attack` + hit-location d6 for every hit
+(`begin_monster_attack`). Damage isn't applied immediately if the target can
+Dodge, *or* if 2+ hits landed (an ordering choice exists either way) — the
+rolled-but-unapplied hits sit in `ShowdownData.pending_monster_attack:
+Option<PendingMonsterAttack>` (`{ target_id, card_id, hits: Vec<PendingHit>
+}`, each hit `{ die_roll, location, cancelled }`) while a
+`MonsterPhaseState::SurvivalWindow` opens:
+- `SurvivalWindowKind::Dodge { target_id }` — the target may spend 1 survival
+  to cancel one hit (`SurvivalResponse::Dodge { hit_index }` — the hit at
+  that index in `pending_monster_attack.hits`). Opens even when the target
+  *can't* Dodge, purely so the ordering window below still has something to
+  chain from — the client sees a Dodge window either way.
+- If 2+ hits survive the Dodge window closing, it chains straight into
+  `SurvivalWindowKind::OrderHits { target_id }` — the target submits a
+  permutation of the surviving hits' indices
+  (`SurvivalResponse::OrderHits { order }`) to choose application order
+  (matters because armor absorption is per-location and stateful within the
+  attack). Declining/timeout falls back to draw order.
+- `apply_monster_hits` then runs `combat::apply_damage_to_survivor` per
+  surviving hit, in the chosen order.
+
 All of this emits `ShowdownEvent`s (see networking.md).
 
-**EndOfRound** (`showdown::apply_end_of_round`) — bleed tick, monster stands up,
-win/loss check → `Conclusion`, else `round += 1`, refresh tokens, emit
+**EndOfRound** (`showdown::apply_end_of_round`) — bleed tick, monster stands
+up, win/loss check → `Conclusion`, else `round += 1`, refresh tokens, emit
 `SurvivorPhaseStarted`, back to `ActiveTurn`.
+
+**Knocked-down stand-up timing** (printed rule: "always stand at the end of
+the *next* monster turn," not "the end of this round"): a survivor knocked
+down during *this* round's survivor phase should stand at *this* round's
+end (their next monster turn is the one about to happen); one the monster
+itself knocks down *during* its turn must wait a full round — stand only at
+the *following* round's end. `ShowdownData.kd_before_monster_turn: Vec<String>`
+is the mechanism: snapshotted (`snapshot_kd_before_monster_turn`) at the
+instant a monster's turn begins (`begin_first_phase` / `maybe_advance_turn`,
+both immediately before calling `attempt_auto_resolve`), it lists who was
+*already* knocked down going into that turn. `apply_end_of_round` only
+auto-stands a survivor who's in that list — a fresh knock-down from the
+monster's own attack this turn isn't in it, so they stay down.
 
 **Determinism:** the whole loop threads `&mut impl DiceRoller`. Tests drive it
 with `FakeDice` (`showdown.rs mod tests`).

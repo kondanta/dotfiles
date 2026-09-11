@@ -34,11 +34,15 @@ Break this and nothing else in the codebase makes sense.
 
 | Path | Holds |
 |---|---|
-| `src/network/ws.rs` | `handle_socket` loop → `dispatch` (async, DB-backed handlers) → `dispatch_game_action` (sync core) + auth + authorization + broadcast helpers + a large `mod tests` |
+| `src/network/ws.rs` | `handle_socket` loop → `dispatch` (async — session/connection lifecycle: `Auth`, `Join`, seat management, campaign CRUD — plus routing everything else onward) → `dispatch_game_action` (sync router into the 5 domain modules) + session-orchestration glue (`require_game_state`, `require_showdown`, `recheck`, `install_campaign`, `arm_survival_timeout`) + a large `mod tests` |
+| `src/network/auth.rs` | the **tier-authorization** system: `Tier`, `Caller`, `authorize` (the sole gate, called once in `dispatch_game_action`), `msg_tier`, `subject_survivor`, `check_*_or_admin`/`require_*_or_admin`. Not to be confused with `src/lobby/auth.rs` (below) — different concept, same filename. |
+| `src/network/wire.rs` | wire framing/broadcast: `wire_frame` (zstd + length-prefix framing), `broadcast`, `build_state_msg`/`broadcast_state(_full)`, `snapshot_alive`/`reconcile_survivor_deaths` (the before/after diff that catches every path that can kill a survivor), `encode`/`encode_error` |
+| `src/network/{combat,board,hunt,post_showdown,settlement}_actions.rs` | the 5 domain modules `dispatch_game_action` routes into (sync `dispatch`, one per gameplay area). Some also export an async `dispatch_async` sibling for arms that need a DB lookup first (e.g. `settlement_actions::dispatch_async` for `SelectInnovation`/`CraftGear`, `hunt_actions::dispatch_async` for `BeginShowdown`) — `ws.rs`'s async `dispatch` routes the ~11 gameplay-domain DB-touching arms to these, same "load first, then lock" shape as everything else async. |
 | `src/network/protocol.rs` | `ClientMessage` / `ServerMessage` enums, `#[serde(tag = "type", rename_all = "snake_case")]` |
 | `src/lobby/session.rs` | `Session`, `GameState { campaign, phase, seats, prompts, campaign_generation }` |
 | `src/lobby/phase.rs` | `GamePhase` (`Settlement` / `Hunt` / `Showdown(Box<ShowdownData>)` / `PostShowdown`) + every sub-phase and showdown sub-state enum |
-| `src/lobby/auth.rs`, `src/lobby/campaign.rs` | join/claim/host-token logic, campaign install |
+| `src/lobby/auth.rs` | tiny — just `generate_token()` (host-token generation). Not the tier-authorization system; see `src/network/auth.rs` above. |
+| `src/lobby/campaign.rs` | campaign install logic |
 | `src/engine/model/*` | pure data types: `campaign`, `survivor`, `monster`, `gear`, `board`, `innovation`, `disorder`, `fighting_art`, `ability`, `location`, `status_card`, `prompt` |
 | `src/engine/systems/*` | the rules math: `combat`, `showdown`, `hunt`, `hit_location`, `ai_deck`, `survival`, `severe_injury`, `dice`, `fighting_arts`, `gear`, `resource_deck`, `milestones`, `od` |
 | `src/engine/derived.rs` | `compute_derived` — a computed convenience view sent in every snapshot so the client never recomputes rules |
@@ -51,27 +55,37 @@ Break this and nothing else in the codebase makes sense.
 ## The sync/async split
 
 `dispatch_game_action(msg, caller, &mut Session, &mut impl DiceRoller)` is
-**synchronous** — no lock juggling, no DB, no I/O. Almost every in-memory game
-action lives here as a `match` arm, and every sync unit test enters through it
-(`go(msg, &mut sess)` in `mod tests`).
+**synchronous** — no lock juggling, no DB, no I/O. It's a thin router:
+`authorize()` runs once (the sole gate), then it fans the message out to one
+of the 5 domain modules' sync `dispatch`. Every sync unit test enters through
+it (`go(msg, &mut sess)` in `mod tests`).
 
 The exception is a handler that must first read a card / monster / innovation
-definition from the DB. Those live in the **async `dispatch`** match above the
-sync core. The safe pattern is **load every DB definition first, then take the
-lock once and mutate** — copy the `CraftGear` arm. Do not copy older arms that
-unlock → `.await` → relock without fully re-validating (a TOCTOU class bug; see
+definition from the DB. `ws.rs`'s **async `dispatch`** handles these — either
+directly (session/connection-lifecycle arms: `Auth`, `Join`, seats, campaign
+CRUD) or by routing to a domain module's **`dispatch_async`** sibling (e.g.
+`settlement_actions::dispatch_async`, `hunt_actions::dispatch_async` — not
+every domain module has one, only the ones with DB-touching arms). The safe
+pattern, used everywhere on this path: **load every DB definition first (no
+lock held), then take the lock once, re-validate (`recheck` / `check_*`), and
+mutate.** Copy an existing `dispatch_async` arm (e.g. `CraftGear` in
+`settlement_actions.rs`) — do not write a new arm that unlocks → `.await` →
+relocks without fully re-validating (a TOCTOU class bug; see
 `memory/2026-09-01_toctou-fix.md`).
 
 ## Adding a game action
 
 1. Add the variant to `ClientMessage` in `protocol.rs`. Field names serialize
    verbatim in `snake_case`; the `type` string is the snake_case variant name.
-2. Slot it into the authorization tier system: `msg_tier` in `ws.rs` maps every
-   variant to a `Tier`. Add yours. Host-only mutations also appear in
-   `requires_host`.
-3. Add the handler `match` arm — in `dispatch_game_action` (sync) unless it needs
-   a DB definition, in which case put it in `dispatch` (async) and follow the
-   load-then-lock pattern above.
+2. Slot it into the authorization tier system: `msg_tier` in `src/network/auth.rs`
+   maps every variant to a `Tier` (`Admin` / `Table` / `Survivor`). Add yours.
+3. Add the handler `match` arm in the matching domain module's `dispatch`
+   (`combat_actions` / `board_actions` / `hunt_actions` / `post_showdown_actions`
+   / `settlement_actions`) — sync, routed there via `dispatch_game_action`.
+   If it needs a DB definition first, add it to that same module's
+   `dispatch_async` instead (create one, following an existing module's
+   pattern, if that domain doesn't have one yet) and route it from `ws.rs`'s
+   async `dispatch`, following the load-then-lock pattern above.
 4. Open the arm with a **phase gate**: return `encode_error("wrong_phase", …)`
    unless `gs.phase` is the expected variant. Reach state through
    `require_game_state`, `require_showdown`, or `showdown_ref` — grep those names
