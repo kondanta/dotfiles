@@ -32,13 +32,18 @@ hl.bind(mainMod .. " + Tab",   hl.dsp.exec_cmd(noctCall .. "window-switcher"))
 hl.bind(mainMod .. " + SHIFT + Right",                hl.dsp.window.move({ direction = "r" }))
 hl.bind(mainMod .. " + SHIFT + Left",                 hl.dsp.window.move({ direction = "l" }))
 -- hl.bind(mainMod .. " + SHIFT + Down",                 hl.dsp.window.move({ direction = "d" }))
+-- Send the focused window to the monitor above/below and follow it with focus.
+-- Uses monitor = "up"/"down" instead of direction = "u"/"d": a direction move is
+-- a layout-level move and silently does nothing for windows in layout fullscreen
+-- (fullscreen: 1, e.g. SUPER+D or an app that asks to be maximized).
+-- Monitors: DP-2 on top, HDMI-A-1 below. Moving past the edge logs "Invalid monitor".
 hl.bind(mainMod .. " + SHIFT + Up", function()
-    hl.dispatch(hl.dsp.window.move({ direction = "u" }))
-    hl.dispatch(hl.dsp.focus({ monitor = "u" }))
+    hl.dispatch(hl.dsp.window.move({ monitor = "up" }))
+    hl.dispatch(hl.dsp.focus({ monitor = "up" }))
 end)
 hl.bind(mainMod .. " + SHIFT + Down", function()
-    hl.dispatch(hl.dsp.window.move({ direction = "d" }))
-    hl.dispatch(hl.dsp.focus({ monitor = "d" }))
+    hl.dispatch(hl.dsp.window.move({ monitor = "down" }))
+    hl.dispatch(hl.dsp.focus({ monitor = "down" }))
 end)
 -- window-to-monitor moves: use SUPER+SHIFT+Up/Down (already bound above)
 hl.bind(mainMod .. " + SHIFT + mouse_up",             hl.dsp.window.move({ monitor   = "-1" }))
