@@ -32,3 +32,16 @@ end)
 -- Audio sink switching
 hl.bind("SUPER + CTRL + I", hl.dsp.exec_cmd("/usr/local/bin/audio-switch iems"))
 hl.bind("SUPER + CTRL + P", hl.dsp.exec_cmd("/usr/local/bin/audio-switch speakers"))
+
+-- A2Tools DPS meter overlay: floating, on every workspace, no blur/shadow/border/rounding, fully opaque
+hl.window_rule({
+    name         = "aion-dps-meter",
+    match        = { class = "^(a2tools\\-dps\\-meter)$" },
+    float        = true,
+    pin          = true,
+    no_blur      = true,
+    no_shadow    = true,
+    rounding     = 0,
+    border_size  = 0,
+    opacity      = "1.0 override",
+})
