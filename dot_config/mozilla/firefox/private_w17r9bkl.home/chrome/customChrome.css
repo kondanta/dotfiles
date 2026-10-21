@@ -1,0 +1,9 @@
+/* Personal rules, never overwritten by FF Ultima updates. */
+
+/* Carried over from FF Ultima 4.x ultima.sidebar.revamped.hide.when.horizontal (removed in 5.0):
+   hide Firefox's native sidebar launcher strip when vertical tabs are off. */
+@media -moz-pref("sidebar.revamp") {
+  @media not -moz-pref("sidebar.verticalTabs") {
+    #sidebar-main { visibility: collapse !important; }
+  }
+}
